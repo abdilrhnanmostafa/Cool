@@ -84,7 +84,7 @@ let lines = [];
 /* ---------- إرسال بيانات العميل على تليجرام ---------- */
 async function sendLead() {
   const note = $("noteText").value.trim();
-  if (!note && !lines.some(l => l.startsWith("العميل:"))) return;
+  if (!note && !lines.length) return;
   const text = ["📞 مكالمة جديدة من الموقع", note && "ملاحظة العميل: " + note, ...lines].filter(Boolean).join("\n").slice(0, 3800);
   lines = [];
   try {
