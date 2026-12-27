@@ -170,7 +170,10 @@ async function startCall() {
       onMessage: m => m.message.startsWith(SYS) || lines.push((m.source === "user" ? "العميل: " : "المساعد: ") + m.message),
       onInterruption: stopAgentInRecording,
       onModeChange: m => { if (m.mode === "speaking") spoke = true; else if (spoke) intro(); },
-      onDisconnect: () => finish(),
+      onDisconnect: d => {
+        const why = d?.closeReason || d?.message;
+        finish(why && d.reason !== "user" ? "انقطعت المكالمة: " + why : undefined);
+      },
       onError: e => console.error(e)
     });
     if (state !== "connecting") { await session.endSession(); return; } // العميل قفل أثناء الاتصال
@@ -191,7 +194,7 @@ async function startCall() {
     tick(); clock = setInterval(tick, 500);
   } catch (e) {
     console.error(e);
-    finish(e.name === "NotAllowedError" ? "لازم تسمح باستخدام الميكروفون" : "تعذر الاتصال، حاول تاني");
+    finish(e.name === "NotAllowedError" ? "لازم تسمح باستخدام الميكروفون" : "تعذر الاتصال: " + (e?.closeReason || e?.reason || e?.message || String(e)));
   }
 }
 
