@@ -77,6 +77,26 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 <script type="module">
 const AGENT_ID = "agent_9401mavb6qhxeqqvawwmcm7k40f3";
 const $ = id => document.getElementById(id);
+const LEAD_URL = "https://blbmepsehajhnfjiuzcb.supabase.co/functions/v1/fp-lead";
+const LEAD_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJsYm1lcHNlaGFqaG5maml1emNiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY4MjExNjksImV4cCI6MjExMjM5NzE2OX0.ozAqUIQeVOILQ6TdI7GJQ_FQoO1HhoF9P5mZwUjIeoU"; // مفتاح عام
+let lines = [];
+
+/* ---------- إرسال بيانات العميل على تليجرام ---------- */
+async function sendLead() {
+  const note = $("noteText").value.trim();
+  if (!note && !lines.some(l => l.startsWith("العميل:"))) return;
+  const text = ["📞 مكالمة جديدة من الموقع", note && "ملاحظة العميل: " + note, ...lines].filter(Boolean).join("\n").slice(0, 3800);
+  lines = [];
+  try {
+    const r = await fetch(LEAD_URL, {
+      method: "POST", keepalive: true,
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + LEAD_KEY, apikey: LEAD_KEY },
+      body: JSON.stringify({ text })
+    });
+    if (!r.ok) console.error("lead", r.status, await r.text());
+  } catch (e) { console.error(e); }
+}
+addEventListener("pagehide", () => finish());
 const say = t => $("status").textContent = t;
 
 let conv = null, state = "idle", muted = false, held = false, loud = true;
@@ -96,6 +116,7 @@ $("call").onclick = () => state === "idle" ? startCall() : endCall();
 async function startCall() {
   state = "connecting";
   $("after").innerHTML = "";
+  lines = [];
   $("call").className = "round end";
   $("call").setAttribute("aria-label", "إنهاء المكالمة");
   say("جاري الاتصال...");
@@ -110,6 +131,7 @@ async function startCall() {
         rate = f.startsWith("pcm_") ? Number(f.slice(4)) : 0;
       },
       onAudio: recordAgent,
+      onMessage: m => lines.push((m.source === "user" ? "العميل: " : "المساعد: ") + m.message),
       onInterruption: stopAgentInRecording,
       onDisconnect: () => finish(),
       onError: e => console.error(e)
@@ -150,6 +172,7 @@ function finish(message) {
   $("call").className = "round start";
   $("call").setAttribute("aria-label", "اتصال");
   say(message || "انتهت المكالمة");
+  if (wasLive) sendLead();
   const note = $("noteText").value.trim();
   if (wasLive && note) addLink("إرسال ملاحظتي على واتساب", "https://wa.me/201141056548?text=" + encodeURIComponent("ملاحظة من العميل:\n" + note));
 }
@@ -288,6 +311,7 @@ $("digitsDel").onclick = () => $("digits").value = $("digits").value.slice(0, -1
 $("digitsSend").onclick = () => {
   if (!$("digits").value) return;
   if (!conv) return say("ابدأ المكالمة الأول");
+  lines.push("العميل: رقم موبايلي " + $("digits").value);
   conv.sendUserMessage("رقم موبايلي: " + $("digits").value);
   $("digits").value = "";
   open(null);
