@@ -2,49 +2,296 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>From Programmer | للحلول البرمجية</title>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;800&display=swap" rel="stylesheet">
 <style>
-*{box-sizing:border-box;margin:0}
-body{font-family:Cairo,sans-serif;background:#0b1220;color:#e8eefc;line-height:1.8;padding:32px 20px 180px}
-main{max-width:720px;margin:auto;text-align:center}
-h1{font-size:2rem;font-weight:800;direction:ltr}
-p{color:#a9b6d3}
-ul{list-style:none;padding:0;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin:28px 0}
-li{background:#151f36;border:1px solid #26345a;border-radius:14px;padding:18px;font-weight:700}
-#setup{background:#4a3710;color:#ffe2a0;border-radius:12px;padding:12px;margin-top:20px}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+body{font-family:Cairo,sans-serif;background:#111;color:#fff;-webkit-tap-highlight-color:transparent}
+#phone{max-width:430px;margin:auto;height:100vh;height:100dvh;min-height:600px;display:flex;flex-direction:column;align-items:center;
+  padding:48px 24px calc(28px + env(safe-area-inset-bottom));background:radial-gradient(circle at 50% 45%,#2b3038 0,#525a66 30%,#343a44 60%,#17191e 100%)}
+h1{font-size:2rem;font-weight:800;direction:ltr;text-align:center}
+.sub{color:#cfd3da;font-size:.95rem;text-align:center}
+#status{margin-top:4px;color:#e6e8ec;font-variant-numeric:tabular-nums;min-height:1.6em;text-align:center}
+#video{width:150px;border-radius:16px;margin-top:14px;transform:scaleX(-1)}
+.pad{margin-top:auto;width:100%;display:grid;grid-template-columns:repeat(3,1fr);gap:20px 8px;justify-items:center;align-items:start}
+.item{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:.85rem;font-weight:700}
+button{font:inherit;color:inherit;border:0;cursor:pointer}
+.round{width:68px;height:68px;border-radius:50%;background:rgba(0,0,0,.45);display:grid;place-items:center}
+.round svg{width:30px;height:30px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.round.on{background:#fff}.round.on svg{stroke:#111}
+.round:disabled{opacity:.4;cursor:default}
+#call{width:76px;height:76px}
+#call.start{background:#22b455}#call.end{background:#f5372f}
+#call.end svg{transform:rotate(135deg)}
+.sheet{position:fixed;inset:auto 0 0 0;max-width:430px;margin:auto;background:#1d2027;border-radius:22px 22px 0 0;padding:20px;display:grid;gap:12px;z-index:5;box-shadow:0 -8px 30px #0008}
+.sheet textarea,.sheet input{width:100%;background:#2b2f38;color:#fff;border:0;border-radius:12px;padding:12px;font:inherit}
+.btn{background:#353a45;border-radius:12px;padding:12px;text-align:center;text-decoration:none;color:#fff;font-weight:700;display:block}
+.btn.main{background:#22b455}
+#keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;direction:ltr}
+#after{width:100%;display:grid;gap:8px;margin-top:14px}
 </style>
 </head>
 <body>
-<main>
+<div id="phone">
   <h1>From Programmer</h1>
-  <p>للحلول البرمجية: بنحول فكرتك لمنتج رقمي</p>
-  <ul>
-    <li>مواقع إلكترونية</li>
-    <li>تطبيقات أندرويد و iOS</li>
-    <li>متاجر إلكترونية</li>
-    <li>أنظمة برمجية مخصصة</li>
-  </ul>
-  <p>كلم مساعدنا الذكي في أي وقت.<br>فريقنا بيتواصل معاك كل يوم من 9 مساءً لـ 1 صباحاً بتوقيت القاهرة.</p>
-  <div id="setup" hidden>لسه محتاج تحط الـ Agent ID في آخر الملف.</div>
-</main>
+  <p class="sub">للحلول البرمجية · خدمة العملاء</p>
+  <div id="status" aria-live="polite">اضغط الزر الأخضر للاتصال</div>
+  <video id="video" autoplay playsinline muted hidden></video>
+  <div id="after"></div>
 
-<script>
-  // حط الـ Agent ID بتاعك من ElevenLabs هنا
-  const AGENT_ID = "agent_9401mavb6qhxeqqvawwmcm7k40f3";
+  <div class="pad">
+    <div class="item"><button class="round" id="cam" aria-label="مكالمة فيديو"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="M15 10l7-4v12l-7-4"/></svg></button>مكالمة فيديو</div>
+    <div class="item"><button class="round" id="add" aria-label="إضافة مكالمة"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg></button>إضافة مكالمة</div>
+    <div class="item"><button class="round" id="note" aria-label="ملاحظة"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></button>ملاحظة</div>
 
-  if (AGENT_ID === "PUT_AGENT_ID_HERE") {
-    document.getElementById("setup").hidden = false;
-  } else {
-    const widget = document.createElement("elevenlabs-convai");
-    widget.setAttribute("agent-id", AGENT_ID);
-    document.body.appendChild(widget);
-    const script = document.createElement("script");
-    script.src = "https://unpkg.com/@elevenlabs/convai-widget-embed";
-    script.async = true;
-    document.body.appendChild(script);
+    <div class="item"><button class="round live" id="mute" aria-label="كتم" disabled><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3M4 4l16 16"/></svg></button>كتم</div>
+    <div class="item"><button class="round live" id="hold" aria-label="تعليق" disabled><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>تعليق</div>
+    <div class="item"><button class="round live" id="rec" aria-label="تسجيل" disabled><svg viewBox="0 0 24 24"><path d="M3 10v4M7 7v10M11 3v18M15 8v8M19 6v12M22 11v2"/></svg></button>تسجيل</div>
+
+    <div class="item"><button class="round on" id="speaker" aria-label="مكبر الصوت"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zM16 9a4 4 0 010 6M19 6a8 8 0 010 12"/></svg></button></div>
+    <div class="item"><button class="round start" id="call" aria-label="اتصال"><svg viewBox="0 0 24 24"><path d="M22 17v3a2 2 0 01-2 2A18 18 0 012 4a2 2 0 012-2h3l2 5-2.5 1.5a12 12 0 007 7L15 13l5 2a2 2 0 012 2z"/></svg></button></div>
+    <div class="item"><button class="round" id="keypad" aria-label="لوحة الأرقام"><svg viewBox="0 0 24 24" stroke-width="3"><path d="M6 4h.01M12 4h.01M18 4h.01M6 10h.01M12 10h.01M18 10h.01M6 16h.01M12 16h.01M18 16h.01M12 21h.01"/></svg></button></div>
+  </div>
+</div>
+
+<div class="sheet" id="noteSheet" hidden>
+  <textarea id="noteText" rows="4" placeholder="اكتب ملاحظتك هنا"></textarea>
+  <button class="btn main" id="noteSave">حفظ الملاحظة</button>
+</div>
+<div class="sheet" id="keySheet" hidden>
+  <input id="digits" dir="ltr" inputmode="none" readonly placeholder="رقمك">
+  <div id="keys"></div>
+  <button class="btn main" id="digitsSend">إرسال الرقم للمساعد</button>
+  <button class="btn" id="digitsDel">مسح</button>
+  <button class="btn" data-close>إغلاق</button>
+</div>
+<div class="sheet" id="addSheet" hidden>
+  <p>فريقنا متاح يومياً من 9 مساءً لـ 1 صباحاً بتوقيت القاهرة.</p>
+  <a class="btn main" href="tel:+201141056548">اتصال بالفريق</a>
+  <a class="btn" href="https://wa.me/201141056548" target="_blank" rel="noopener">محادثة واتساب</a>
+  <button class="btn" data-close>إغلاق</button>
+</div>
+
+<script type="module">
+const AGENT_ID = "agent_9401mavb6qhxeqqvawwmcm7k40f3";
+const $ = id => document.getElementById(id);
+const say = t => $("status").textContent = t;
+
+let conv = null, state = "idle", muted = false, held = false, loud = true;
+let started = 0, clock, keepQuiet, camStream;
+let ctx, dest, micStream, recorder, chunks = [], playing = [], nextAt = 0, rate = 16000;
+
+const volume = () => held ? 0 : loud ? 1 : 0.3;
+const applyAudio = () => {
+  conv?.setMicMuted(muted || held);
+  conv?.setVolume({ volume: volume() });
+  micStream?.getAudioTracks().forEach(t => t.enabled = !(muted || held));
+};
+
+/* ---------- المكالمة ---------- */
+$("call").onclick = () => state === "idle" ? startCall() : endCall();
+
+async function startCall() {
+  state = "connecting";
+  $("after").innerHTML = "";
+  $("call").className = "round end";
+  $("call").setAttribute("aria-label", "إنهاء المكالمة");
+  say("جاري الاتصال...");
+  try {
+    (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop());
+    const { Conversation } = await import("https://cdn.jsdelivr.net/npm/@elevenlabs/client/+esm");
+    const session = await Conversation.startSession({
+      agentId: AGENT_ID,
+      connectionType: "websocket",
+      onConversationMetadata: m => {
+        const f = m.agent_output_audio_format || "";
+        rate = f.startsWith("pcm_") ? Number(f.slice(4)) : 0;
+      },
+      onAudio: recordAgent,
+      onInterruption: stopAgentInRecording,
+      onDisconnect: () => finish(),
+      onError: e => console.error(e)
+    });
+    if (state !== "connecting") { await session.endSession(); return; } // العميل قفل أثناء الاتصال
+    conv = session;
+    state = "live";
+    applyAudio();
+    if ($("noteText").value.trim()) sendNote();
+    document.querySelectorAll(".live").forEach(b => b.disabled = false);
+    started = Date.now();
+    const tick = () => {
+      const s = Math.floor((Date.now() - started) / 1000);
+      const t = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+      say(held ? "المكالمة معلّقة · " + t : t);
+    };
+    tick(); clock = setInterval(tick, 500);
+  } catch (e) {
+    console.error(e);
+    finish(e.name === "NotAllowedError" ? "لازم تسمح باستخدام الميكروفون" : "تعذر الاتصال، حاول تاني");
   }
+}
+
+async function endCall() {
+  const c = conv;
+  finish();
+  await c?.endSession();
+}
+
+function finish(message) {
+  if (state === "idle") return;
+  const wasLive = state === "live";
+  state = "idle"; conv = null;
+  clearInterval(clock); clearInterval(keepQuiet);
+  stopRecording();
+  muted = held = false;
+  document.querySelectorAll(".live").forEach(b => { b.disabled = true; b.classList.remove("on"); });
+  $("call").className = "round start";
+  $("call").setAttribute("aria-label", "اتصال");
+  say(message || "انتهت المكالمة");
+  const note = $("noteText").value.trim();
+  if (wasLive && note) addLink("إرسال ملاحظتي على واتساب", "https://wa.me/201141056548?text=" + encodeURIComponent("ملاحظة من العميل:\n" + note));
+}
+
+function addLink(text, href, filename) {
+  const a = Object.assign(document.createElement("a"), { className: "btn", textContent: text, href, target: "_blank", rel: "noopener" });
+  if (filename) a.download = filename;
+  $("after").appendChild(a);
+}
+
+/* ---------- كتم / تعليق / مكبر ---------- */
+$("mute").onclick = () => { muted = !muted; $("mute").classList.toggle("on", muted); applyAudio(); };
+
+$("hold").onclick = () => {
+  held = !held;
+  $("hold").classList.toggle("on", held);
+  applyAudio();
+  clearInterval(keepQuiet);
+  if (held) {
+    stopAgentInRecording();
+    keepQuiet = setInterval(() => conv?.sendUserActivity(), 1000); // عشان المساعد ما يتكلمش
+    conv?.sendContextualUpdate("العميل وضع المكالمة على الانتظار.");
+  } else {
+    conv?.sendContextualUpdate("العميل رجع للمكالمة.");
+  }
+};
+
+$("speaker").onclick = () => { loud = !loud; $("speaker").classList.toggle("on", loud); applyAudio(); };
+
+/* ---------- التسجيل (صوت العميل + المساعد) ---------- */
+$("rec").onclick = async () => {
+  if (recorder) return stopRecording();
+  try {
+    ctx = new AudioContext();
+    dest = ctx.createMediaStreamDestination();
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    if (state !== "live") { micStream.getTracks().forEach(t => t.stop()); return; }
+    applyAudio();
+    ctx.createMediaStreamSource(micStream).connect(dest);
+    chunks = []; nextAt = 0;
+    const r = new MediaRecorder(dest.stream);
+    r.ondataavailable = e => chunks.push(e.data);
+    r.onstop = () => {
+      const ext = r.mimeType.includes("mp4") ? "m4a" : "webm";
+      addLink("تحميل تسجيل المكالمة", URL.createObjectURL(new Blob(chunks, { type: r.mimeType })), "from-programmer-call." + ext);
+    };
+    r.start();
+    recorder = r;
+    $("rec").classList.add("on");
+  } catch (e) {
+    console.error(e);
+    say("التسجيل مش متاح على المتصفح ده");
+  }
+};
+
+function stopRecording() {
+  if (recorder?.state === "recording") recorder.stop();
+  recorder = null;
+  micStream?.getTracks().forEach(t => t.stop()); micStream = null;
+  stopAgentInRecording();
+  ctx?.close(); ctx = dest = null;
+  $("rec").classList.remove("on");
+}
+
+function recordAgent(base64) {
+  if (!recorder || !rate || held) return;
+  const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+  const pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+  if (!pcm.length) return;
+  const buf = ctx.createBuffer(1, pcm.length, rate);
+  const out = buf.getChannelData(0);
+  pcm.forEach((v, i) => out[i] = v / 32768);
+  const src = ctx.createBufferSource();
+  src.buffer = buf; src.connect(dest);
+  nextAt = Math.max(nextAt, ctx.currentTime);
+  src.start(nextAt);
+  nextAt += buf.duration;
+  playing.push(src);
+  src.onended = () => playing = playing.filter(s => s !== src);
+}
+
+function stopAgentInRecording() {
+  playing.forEach(s => s.stop()); playing = []; nextAt = 0;
+}
+
+/* ---------- الفيديو (معاينة كاميرا العميل) ---------- */
+$("cam").onclick = async () => {
+  if (camStream) {
+    camStream.getTracks().forEach(t => t.stop()); camStream = null;
+    $("video").hidden = true; $("cam").classList.remove("on");
+    return;
+  }
+  $("cam").disabled = true;
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+    $("video").srcObject = camStream;
+    $("video").hidden = false; $("cam").classList.add("on");
+  } catch { say("مش قادرين نفتح الكاميرا"); }
+  $("cam").disabled = false;
+};
+
+/* ---------- النوافذ ---------- */
+const sheets = ["noteSheet", "keySheet", "addSheet"];
+const open = id => sheets.forEach(s => $(s).hidden = s !== id || !$(s).hidden);
+$("note").onclick = () => open("noteSheet");
+$("keypad").onclick = () => open("keySheet");
+$("add").onclick = () => open("addSheet");
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => open(null));
+
+const sendNote = () => conv?.sendContextualUpdate("ملاحظة كتبها العميل: " + $("noteText").value.trim());
+$("noteSave").onclick = () => {
+  const has = $("noteText").value.trim();
+  $("note").classList.toggle("on", !!has);
+  if (has) sendNote();
+  open(null);
+};
+
+/* ---------- لوحة الأرقام ---------- */
+let tones;
+const low = [697, 770, 852, 941], high = [1209, 1336, 1477];
+[..."123456789*0#"].forEach((k, i) => {
+  const b = Object.assign(document.createElement("button"), { className: "btn", textContent: k });
+  b.onclick = () => {
+    $("digits").value += k;
+    tones ??= new AudioContext();
+    [low[Math.floor(i / 3)], high[i % 3]].forEach(f => {
+      const o = tones.createOscillator(), g = tones.createGain();
+      o.frequency.value = f; g.gain.value = 0.08;
+      o.connect(g).connect(tones.destination);
+      o.start(); o.stop(tones.currentTime + 0.15);
+    });
+  };
+  $("keys").appendChild(b);
+});
+$("digitsDel").onclick = () => $("digits").value = $("digits").value.slice(0, -1);
+$("digitsSend").onclick = () => {
+  if (!$("digits").value) return;
+  if (!conv) return say("ابدأ المكالمة الأول");
+  conv.sendUserMessage("رقم موبايلي: " + $("digits").value);
+  $("digits").value = "";
+  open(null);
+};
 </script>
 </body>
 </html>
