@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From Programmer | للحلول البرمجية</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+body{font-family:Cairo,sans-serif;background:#0b1220;color:#e8eefc;line-height:1.8;padding:32px 20px 180px}
+main{max-width:720px;margin:auto;text-align:center}
+h1{font-size:2rem;font-weight:800;direction:ltr}
+p{color:#a9b6d3}
+ul{list-style:none;padding:0;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin:28px 0}
+li{background:#151f36;border:1px solid #26345a;border-radius:14px;padding:18px;font-weight:700}
+#setup{background:#4a3710;color:#ffe2a0;border-radius:12px;padding:12px;margin-top:20px}
+</style>
+</head>
+<body>
+<main>
+  <h1>From Programmer</h1>
+  <p>للحلول البرمجية: بنحول فكرتك لمنتج رقمي</p>
+  <ul>
+    <li>مواقع إلكترونية</li>
+    <li>تطبيقات أندرويد و iOS</li>
+    <li>متاجر إلكترونية</li>
+    <li>أنظمة برمجية مخصصة</li>
+  </ul>
+  <p>كلم مساعدنا الذكي في أي وقت.<br>فريقنا بيتواصل معاك كل يوم من 9 مساءً لـ 1 صباحاً بتوقيت القاهرة.</p>
+  <div id="setup" hidden>لسه محتاج تحط الـ Agent ID في آخر الملف.</div>
+</main>
+
+<script>
+  // حط الـ Agent ID بتاعك من ElevenLabs هنا
+  const AGENT_ID = "agent_9401mavb6qhxeqqvawwmcm7k40f3";
+
+  if (AGENT_ID === "PUT_AGENT_ID_HERE") {
+    document.getElementById("setup").hidden = false;
+  } else {
+    const widget = document.createElement("elevenlabs-convai");
+    widget.setAttribute("agent-id", AGENT_ID);
+    document.body.appendChild(widget);
+    const script = document.createElement("script");
+    script.src = "https://unpkg.com/@elevenlabs/convai-widget-embed";
+    script.async = true;
+    document.body.appendChild(script);
+  }
+</script>
+</body>
+</html>
