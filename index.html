@@ -102,6 +102,12 @@ let choice = null;
 const SYS = "[تعليمات النظام] ";
 const MENU = "لخدمة الصيانة والدعم الفني اضغط 1. لتطبيقات أندرويد و iOS اضغط 2. للمواقع الإلكترونية والمتاجر اضغط 3. للتحدث إلى المهندسين التنفيذيين اضغط 4. للاستفسارات اضغط 5. للإعادة اضغط رمز الشباك.";
 const tell = t => conv?.sendUserMessage(SYS + t);
+let spoke = false, introduced = false;
+function intro() {
+  if (introduced || !conv || choice) return;
+  introduced = true;
+  tell("اسمك ياسمين منصور، موظفة خدمة العملاء في From Programmer. رحبي بالعميل وعرفي نفسك، وبعدين اقرأي القائمة دي بالنص واستني اختياره: " + MENU);
+}
 function pick(k) {
   if (k === "#") { choice = null; tell("أعيدي قراءة القائمة دي بالنص: " + MENU); return; }
   choice = k;
@@ -144,6 +150,7 @@ $("call").onclick = () => state === "idle" ? startCall() : endCall();
 
 async function startCall() {
   state = "connecting";
+  spoke = introduced = false;
   $("after").innerHTML = "";
   lines = []; choice = null; $("digits").value = "";
   $("call").className = "round end";
@@ -162,6 +169,7 @@ async function startCall() {
       onAudio: recordAgent,
       onMessage: m => m.message.startsWith(SYS) || lines.push((m.source === "user" ? "العميل: " : "المساعد: ") + m.message),
       onInterruption: stopAgentInRecording,
+      onModeChange: m => { if (m.mode === "speaking") spoke = true; else if (spoke) intro(); },
       onDisconnect: () => finish(),
       onError: e => console.error(e)
     });
@@ -170,7 +178,8 @@ async function startCall() {
     state = "live";
     applyAudio();
     if ($("noteText").value.trim()) sendNote();
-    tell("اسمك ياسمين منصور، موظفة خدمة العملاء في From Programmer. رحبي بالعميل وعرفي نفسك، وبعدين اقرأي القائمة دي بالنص واستني اختياره: " + MENU);
+    // نستنى الترحيب يخلص قبل القائمة عشان الصوتين ما يدخلوش على بعض
+    setTimeout(() => { if (!spoke) intro(); }, 5000);
     $("keySheet").hidden = false;
     document.querySelectorAll(".live").forEach(b => b.disabled = false);
     started = Date.now();
