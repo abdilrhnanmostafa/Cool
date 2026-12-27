@@ -25,18 +25,19 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 #call{width:76px;height:76px}
 #call.start{background:#22b455}#call.end{background:#f5372f}
 #call.end svg{transform:rotate(135deg)}
-.sheet{position:fixed;inset:auto 0 0 0;max-width:430px;margin:auto;background:#1d2027;border-radius:22px 22px 0 0;padding:20px;display:grid;gap:12px;z-index:5;box-shadow:0 -8px 30px #0008}
+.sheet{max-height:92dvh;overflow:auto;position:fixed;inset:auto 0 0 0;max-width:430px;margin:auto;background:#1d2027;border-radius:22px 22px 0 0;padding:20px;display:grid;gap:12px;z-index:5;box-shadow:0 -8px 30px #0008}
 .sheet textarea,.sheet input{width:100%;background:#2b2f38;color:#fff;border:0;border-radius:12px;padding:12px;font:inherit}
 .btn{background:#353a45;border-radius:12px;padding:12px;text-align:center;text-decoration:none;color:#fff;font-weight:700;display:block}
 .btn.main{background:#22b455}
 #keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;direction:ltr}
+#menu{list-style:none;font-size:.9rem;line-height:1.7}
 #after{width:100%;display:grid;gap:8px;margin-top:14px}
 </style>
 </head>
 <body>
 <div id="phone">
   <h1>From Programmer</h1>
-  <p class="sub">للحلول البرمجية · خدمة العملاء</p>
+  <p class="sub">للحلول البرمجية · معاك ياسمين منصور</p>
   <div id="status" aria-live="polite">اضغط الزر الأخضر للاتصال</div>
   <video id="video" autoplay playsinline muted hidden></video>
   <div id="after"></div>
@@ -61,7 +62,15 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
   <button class="btn main" id="noteSave">حفظ الملاحظة</button>
 </div>
 <div class="sheet" id="keySheet" hidden>
-  <input id="digits" dir="ltr" inputmode="none" readonly placeholder="رقمك">
+  <ul id="menu">
+    <li>1 · الصيانة والدعم الفني</li>
+    <li>2 · تطبيقات أندرويد و iOS</li>
+    <li>3 · المواقع الإلكترونية والمتاجر</li>
+    <li>4 · المهندسين التنفيذيين</li>
+    <li>5 · الاستفسارات</li>
+    <li># · إعادة القائمة</li>
+  </ul>
+  <input id="digits" dir="ltr" inputmode="none" readonly placeholder="اختار الخدمة أو اكتب رقم موبايلك">
   <div id="keys"></div>
   <button class="btn main" id="digitsSend">إرسال الرقم للمساعد</button>
   <button class="btn" id="digitsDel">مسح</button>
@@ -80,6 +89,26 @@ const $ = id => document.getElementById(id);
 const LEAD_URL = "https://blbmepsehajhnfjiuzcb.supabase.co/functions/v1/fp-lead";
 const LEAD_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJsYm1lcHNlaGFqaG5maml1emNiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY4MjExNjksImV4cCI6MjExMjM5NzE2OX0.ozAqUIQeVOILQ6TdI7GJQ_FQoO1HhoF9P5mZwUjIeoU"; // مفتاح عام
 let lines = [];
+
+/* ---------- قائمة الخدمات ---------- */
+const SERVICES = {
+  1: "الصيانة والدعم الفني",
+  2: "تطبيقات أندرويد و iOS",
+  3: "المواقع الإلكترونية والمتاجر",
+  4: "التحدث إلى المهندسين التنفيذيين (متاحين يومياً من 9 مساءً لـ 1 صباحاً بتوقيت القاهرة، فخدي البيانات عشان يتواصلوا مع العميل)",
+  5: "الاستفسارات"
+};
+let choice = null;
+const SYS = "[تعليمات النظام] ";
+const MENU = "لخدمة الصيانة والدعم الفني اضغط 1. لتطبيقات أندرويد و iOS اضغط 2. للمواقع الإلكترونية والمتاجر اضغط 3. للتحدث إلى المهندسين التنفيذيين اضغط 4. للاستفسارات اضغط 5. للإعادة اضغط رمز الشباك.";
+const tell = t => conv?.sendUserMessage(SYS + t);
+function pick(k) {
+  if (k === "#") { choice = null; tell("أعيدي قراءة القائمة دي بالنص: " + MENU); return; }
+  choice = k;
+  lines.push("✅ الخدمة المختارة: " + k + " - " + SERVICES[k].split(" (")[0]);
+  tell("العميل ضغط " + k + ". اتكلمي باختصار عن خدمة: " + SERVICES[k] + ". بعدها اسأليه عن اسمه ورقم موبايله وفكرته.");
+  open(null);
+}
 
 /* ---------- إرسال بيانات العميل على تليجرام ---------- */
 async function sendLead() {
@@ -116,7 +145,7 @@ $("call").onclick = () => state === "idle" ? startCall() : endCall();
 async function startCall() {
   state = "connecting";
   $("after").innerHTML = "";
-  lines = [];
+  lines = []; choice = null; $("digits").value = "";
   $("call").className = "round end";
   $("call").setAttribute("aria-label", "إنهاء المكالمة");
   say("جاري الاتصال...");
@@ -131,7 +160,7 @@ async function startCall() {
         rate = f.startsWith("pcm_") ? Number(f.slice(4)) : 0;
       },
       onAudio: recordAgent,
-      onMessage: m => lines.push((m.source === "user" ? "العميل: " : "المساعد: ") + m.message),
+      onMessage: m => m.message.startsWith(SYS) || lines.push((m.source === "user" ? "العميل: " : "المساعد: ") + m.message),
       onInterruption: stopAgentInRecording,
       onDisconnect: () => finish(),
       onError: e => console.error(e)
@@ -141,6 +170,8 @@ async function startCall() {
     state = "live";
     applyAudio();
     if ($("noteText").value.trim()) sendNote();
+    tell("اسمك ياسمين منصور، موظفة خدمة العملاء في From Programmer. رحبي بالعميل وعرفي نفسك، وبعدين اقرأي القائمة دي بالنص واستني اختياره: " + MENU);
+    $("keySheet").hidden = false;
     document.querySelectorAll(".live").forEach(b => b.disabled = false);
     started = Date.now();
     const tick = () => {
@@ -165,6 +196,7 @@ function finish(message) {
   if (state === "idle") return;
   const wasLive = state === "live";
   state = "idle"; conv = null;
+  $("keySheet").hidden = true;
   clearInterval(clock); clearInterval(keepQuiet);
   stopRecording();
   muted = held = false;
@@ -296,7 +328,8 @@ const low = [697, 770, 852, 941], high = [1209, 1336, 1477];
 [..."123456789*0#"].forEach((k, i) => {
   const b = Object.assign(document.createElement("button"), { className: "btn", textContent: k });
   b.onclick = () => {
-    $("digits").value += k;
+    const menuKey = conv && !$("digits").value && (k === "#" || (!choice && SERVICES[k]));
+    if (!menuKey) $("digits").value += k;
     tones ??= new AudioContext();
     [low[Math.floor(i / 3)], high[i % 3]].forEach(f => {
       const o = tones.createOscillator(), g = tones.createGain();
@@ -304,6 +337,7 @@ const low = [697, 770, 852, 941], high = [1209, 1336, 1477];
       o.connect(g).connect(tones.destination);
       o.start(); o.stop(tones.currentTime + 0.15);
     });
+    if (menuKey) pick(k);
   };
   $("keys").appendChild(b);
 });
