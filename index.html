@@ -37,7 +37,7 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 <body>
 <div id="phone">
   <h1>From Programmer</h1>
-  <p class="sub">للحلول البرمجية · معاك ياسمين منصور</p>
+  <p class="sub">للحلول البرمجية · خدمة العملاء</p>
   <div id="status" aria-live="polite">اضغط الزر الأخضر للاتصال</div>
   <video id="video" autoplay playsinline muted hidden></video>
   <div id="after"></div>
@@ -84,7 +84,6 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 </div>
 
 <script type="module">
-const AGENT_ID = "agent_9401mavb6qhxeqqvawwmcm7k40f3";
 const $ = id => document.getElementById(id);
 const LEAD_URL = "https://blbmepsehajhnfjiuzcb.supabase.co/functions/v1/fp-lead";
 const LEAD_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJsYm1lcHNlaGFqaG5maml1emNiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY4MjExNjksImV4cCI6MjExMjM5NzE2OX0.ozAqUIQeVOILQ6TdI7GJQ_FQoO1HhoF9P5mZwUjIeoU"; // مفتاح عام
@@ -99,20 +98,11 @@ const SERVICES = {
   5: "الاستفسارات"
 };
 let choice = null;
-const SYS = "[تعليمات النظام] ";
-const MENU = "لخدمة الصيانة والدعم الفني اضغط 1. لتطبيقات أندرويد و iOS اضغط 2. للمواقع الإلكترونية والمتاجر اضغط 3. للتحدث إلى المهندسين التنفيذيين اضغط 4. للاستفسارات اضغط 5. للإعادة اضغط رمز الشباك.";
-const tell = t => conv?.sendUserMessage(SYS + t);
-let spoke = false, introduced = false;
-function intro() {
-  if (introduced || !conv || choice) return;
-  introduced = true;
-  tell("اسمك ياسمين منصور، موظفة خدمة العملاء في From Programmer. رحبي بالعميل وعرفي نفسك، وبعدين اقرأي القائمة دي بالنص واستني اختياره: " + MENU);
-}
 function pick(k) {
-  if (k === "#") { choice = null; tell("أعيدي قراءة القائمة دي بالنص: " + MENU); return; }
+  if (k === "#") { choice = null; tell("أعيدي قراءة قائمة الأرقام بالنص.", "ضغطت #"); return; }
   choice = k;
   lines.push("✅ الخدمة المختارة: " + k + " - " + SERVICES[k].split(" (")[0]);
-  tell("العميل ضغط " + k + ". اتكلمي باختصار عن خدمة: " + SERVICES[k] + ". بعدها اسأليه عن اسمه ورقم موبايله وفكرته.");
+  tell("العميل ضغط " + k + ". اتكلمي باختصار عن خدمة: " + SERVICES[k] + ". بعدها اسأليه عن فكرته واسمه ورقم موبايله.", "اخترت: " + SERVICES[k]);
   open(null);
 }
 
@@ -133,85 +123,172 @@ async function sendLead() {
 }
 addEventListener("pagehide", () => finish());
 const say = t => $("status").textContent = t;
+const VOICE_URL = LEAD_URL.replace("fp-lead", "fp-voice");
 
-let conv = null, state = "idle", muted = false, held = false, loud = true;
-let started = 0, clock, keepQuiet, camStream;
-let ctx, dest, micStream, recorder, chunks = [], playing = [], nextAt = 0, rate = 16000;
+let state = "idle", muted = false, held = false, loud = true;
+let started = 0, clock, camStream, callId = 0;
+let ctx, gain, dest, micStream, proc, recorder, chunks = [], source = null;
+let history = [], busy = false, queue = [], frames = [], pre = [], voiced = 0, silent = 0;
 
-const volume = () => held ? 0 : loud ? 1 : 0.3;
 const applyAudio = () => {
-  conv?.setMicMuted(muted || held);
-  conv?.setVolume({ volume: volume() });
+  if (gain) gain.gain.value = loud ? 1 : 0.3;
   micStream?.getAudioTracks().forEach(t => t.enabled = !(muted || held));
 };
+const resetListening = () => { frames = []; pre = []; voiced = silent = 0; };
 
 /* ---------- المكالمة ---------- */
-$("call").onclick = () => state === "idle" ? startCall() : endCall();
+$("call").onclick = () => state === "idle" ? startCall() : finish();
 
 async function startCall() {
+  const id = ++callId;
   state = "connecting";
-  spoke = introduced = false;
   $("after").innerHTML = "";
-  lines = []; choice = null; $("digits").value = "";
+  lines = []; history = []; queue = []; busy = false; choice = null; $("digits").value = "";
+  resetListening();
   $("call").className = "round end";
   $("call").setAttribute("aria-label", "إنهاء المكالمة");
   say("جاري الاتصال...");
   try {
-    (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop());
-    const { Conversation } = await import("https://cdn.jsdelivr.net/npm/@elevenlabs/client/+esm");
-    const session = await Conversation.startSession({
-      agentId: AGENT_ID,
-      connectionType: "websocket",
-      onConversationMetadata: m => {
-        const f = m.agent_output_audio_format || "";
-        rate = f.startsWith("pcm_") ? Number(f.slice(4)) : 0;
-      },
-      onAudio: recordAgent,
-      onMessage: m => m.message.startsWith(SYS) || lines.push((m.source === "user" ? "العميل: " : "المساعد: ") + m.message),
-      onInterruption: stopAgentInRecording,
-      onModeChange: m => { if (m.mode === "speaking") spoke = true; else if (spoke) intro(); },
-      onDisconnect: d => {
-        const why = d?.closeReason || d?.message;
-        finish(why && d.reason !== "user" ? "انقطعت المكالمة: " + why : undefined);
-      },
-      onError: e => console.error(e)
-    });
-    if (state !== "connecting") { await session.endSession(); return; } // العميل قفل أثناء الاتصال
-    conv = session;
-    state = "live";
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    ctx.resume();
+    gain = ctx.createGain();
+    gain.connect(ctx.destination);
+    dest = ctx.createMediaStreamDestination?.();
+    if (dest) gain.connect(dest);
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    if (id !== callId || state !== "connecting") return stream.getTracks().forEach(t => t.stop());
+    micStream = stream;
+    const input = ctx.createMediaStreamSource(stream);
+    if (dest) input.connect(dest);
+    proc = ctx.createScriptProcessor(4096, 1, 1);
+    proc.onaudioprocess = listen;
+    input.connect(proc);
+    proc.connect(ctx.destination); // الخرج صامت، بس لازم عشان المعالج يشتغل
     applyAudio();
-    if ($("noteText").value.trim()) sendNote();
-    // نستنى الترحيب يخلص قبل القائمة عشان الصوتين ما يدخلوش على بعض
-    setTimeout(() => { if (!spoke) intro(); }, 5000);
-    $("keySheet").hidden = false;
+
+    const hello = await ask({ greet: true });
+    if (id !== callId) return;
+    state = "live";
     document.querySelectorAll(".live").forEach(b => b.disabled = false);
+    $("keySheet").hidden = false;
     started = Date.now();
     const tick = () => {
       const s = Math.floor((Date.now() - started) / 1000);
       const t = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
-      say(held ? "المكالمة معلّقة · " + t : t);
+      say((held ? "المكالمة معلّقة · " : source ? "بتتكلم · " : busy ? "لحظة واحدة · " : "بتسمعك · ") + t);
     };
-    tick(); clock = setInterval(tick, 500);
+    tick(); clock = setInterval(tick, 300);
+    await answer(hello, id);
+    next();
   } catch (e) {
     console.error(e);
-    finish(e.name === "NotAllowedError" ? "لازم تسمح باستخدام الميكروفون" : "تعذر الاتصال: " + (e?.closeReason || e?.reason || e?.message || String(e)));
+    if (id === callId) finish(e.name === "NotAllowedError" ? "لازم تسمح باستخدام الميكروفون" : "تعذر الاتصال: " + e.message);
   }
 }
 
-async function endCall() {
-  const c = conv;
-  finish();
-  await c?.endSession();
+async function ask(body) {
+  busy = true;
+  const r = await fetch(VOICE_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + LEAD_KEY, apikey: LEAD_KEY },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout?.(45000)
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || "خطأ " + r.status);
+  return data;
+}
+
+async function answer(data, id, typed) {
+  if (id !== callId) return;
+  const heard = typed || data.heard;
+  if (heard) history.push({ role: "user", text: heard });
+  if (!typed && data.heard) lines.push("العميل: " + data.heard);
+  if (data.reply) {
+    history.push({ role: "model", text: data.reply });
+    lines.push("المساعد: " + data.reply);
+  }
+  if (data.audio) {
+    const bytes = Uint8Array.from(atob(data.audio), c => c.charCodeAt(0));
+    const buffer = await new Promise((ok, no) => ctx.decodeAudioData(bytes.buffer, ok, no));
+    if (id !== callId) return;
+    await new Promise(done => {
+      source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(gain);
+      source.onended = done;
+      source.start();
+    });
+  }
+  if (id !== callId) return;
+  source = null; busy = false;
+  resetListening();
+}
+
+/* دور العميل: نبعت الطلب اللي عليه الدور */
+async function next() {
+  if (state !== "live" || busy || held || !queue.length) return;
+  const id = callId, turn = queue.shift();
+  try {
+    await answer(await ask({ history, text: turn.text, audio: turn.audio }), id, turn.shown);
+  } catch (e) {
+    console.error(e);
+    if (id !== callId) return;
+    busy = false;
+    say(e.message);
+  }
+  next();
+}
+const tell = (text, shown) => { queue.push({ text, shown }); next(); };
+
+/* ---------- سماع العميل (بيبعت لما العميل يسكت) ---------- */
+function listen(e) {
+  if (state !== "live" || busy || held || muted) return resetListening();
+  const d = e.inputBuffer.getChannelData(0);
+  const level = Math.sqrt(d.reduce((s, v) => s + v * v, 0) / d.length);
+  const ms = d.length / ctx.sampleRate * 1000;
+  const copy = new Float32Array(d);
+  if (!frames.length) {
+    if (level < 0.02) { pre.push(copy); if (pre.length > 3) pre.shift(); return; }
+    frames = pre; pre = [];
+  }
+  frames.push(copy);
+  if (level < 0.012) silent += ms; else { silent = 0; voiced += ms; }
+  if (silent < 1100 && frames.length * ms < 20000) return;
+  if (voiced > 250) { queue.push({ audio: toWav(frames, ctx.sampleRate) }); resetListening(); next(); }
+  else resetListening();
+}
+
+function toWav(list, inRate) {
+  const all = new Float32Array(list.reduce((n, f) => n + f.length, 0));
+  list.reduce((at, f) => (all.set(f, at), at + f.length), 0);
+  const rate = 16000, len = Math.floor(all.length * rate / inRate);
+  const view = new DataView(new ArrayBuffer(44 + len * 2));
+  const text = (at, t) => [...t].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF"); view.setUint32(4, 36 + len * 2, true); text(8, "WAVEfmt ");
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, "data"); view.setUint32(40, len * 2, true);
+  for (let i = 0; i < len; i++) view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, all[Math.floor(i * inRate / rate)])) * 32767, true);
+  const bytes = new Uint8Array(view.buffer);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(bin);
 }
 
 function finish(message) {
   if (state === "idle") return;
   const wasLive = state === "live";
-  state = "idle"; conv = null;
+  state = "idle"; callId++;
   $("keySheet").hidden = true;
-  clearInterval(clock); clearInterval(keepQuiet);
+  clearInterval(clock);
   stopRecording();
-  muted = held = false;
+  if (source) { source.onended = null; source.stop(); source = null; }
+  if (proc) { proc.onaudioprocess = null; proc.disconnect(); proc = null; }
+  micStream?.getTracks().forEach(t => t.stop()); micStream = null;
+  const old = ctx; ctx = gain = dest = null;
+  setTimeout(() => old?.close(), 300); // مهلة عشان التسجيل يتحفظ
+  muted = held = false; busy = false; queue = [];
   document.querySelectorAll(".live").forEach(b => { b.disabled = true; b.classList.remove("on"); });
   $("call").className = "round start";
   $("call").setAttribute("aria-label", "اتصال");
@@ -229,34 +306,21 @@ function addLink(text, href, filename) {
 
 /* ---------- كتم / تعليق / مكبر ---------- */
 $("mute").onclick = () => { muted = !muted; $("mute").classList.toggle("on", muted); applyAudio(); };
-
-$("hold").onclick = () => {
+$("hold").onclick = async () => {
   held = !held;
   $("hold").classList.toggle("on", held);
   applyAudio();
-  clearInterval(keepQuiet);
-  if (held) {
-    stopAgentInRecording();
-    keepQuiet = setInterval(() => conv?.sendUserActivity(), 1000); // عشان المساعد ما يتكلمش
-    conv?.sendContextualUpdate("العميل وضع المكالمة على الانتظار.");
-  } else {
-    conv?.sendContextualUpdate("العميل رجع للمكالمة.");
-  }
+  resetListening();
+  if (held) await ctx.suspend(); // يوقف صوت المساعد مكانه
+  else { await ctx.resume(); next(); }
 };
-
 $("speaker").onclick = () => { loud = !loud; $("speaker").classList.toggle("on", loud); applyAudio(); };
 
 /* ---------- التسجيل (صوت العميل + المساعد) ---------- */
-$("rec").onclick = async () => {
+$("rec").onclick = () => {
   if (recorder) return stopRecording();
   try {
-    ctx = new AudioContext();
-    dest = ctx.createMediaStreamDestination();
-    micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-    if (state !== "live") { micStream.getTracks().forEach(t => t.stop()); return; }
-    applyAudio();
-    ctx.createMediaStreamSource(micStream).connect(dest);
-    chunks = []; nextAt = 0;
+    chunks = [];
     const r = new MediaRecorder(dest.stream);
     r.ondataavailable = e => chunks.push(e.data);
     r.onstop = () => {
@@ -271,35 +335,10 @@ $("rec").onclick = async () => {
     say("التسجيل مش متاح على المتصفح ده");
   }
 };
-
 function stopRecording() {
   if (recorder?.state === "recording") recorder.stop();
   recorder = null;
-  micStream?.getTracks().forEach(t => t.stop()); micStream = null;
-  stopAgentInRecording();
-  ctx?.close(); ctx = dest = null;
   $("rec").classList.remove("on");
-}
-
-function recordAgent(base64) {
-  if (!recorder || !rate || held) return;
-  const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
-  const pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
-  if (!pcm.length) return;
-  const buf = ctx.createBuffer(1, pcm.length, rate);
-  const out = buf.getChannelData(0);
-  pcm.forEach((v, i) => out[i] = v / 32768);
-  const src = ctx.createBufferSource();
-  src.buffer = buf; src.connect(dest);
-  nextAt = Math.max(nextAt, ctx.currentTime);
-  src.start(nextAt);
-  nextAt += buf.duration;
-  playing.push(src);
-  src.onended = () => playing = playing.filter(s => s !== src);
-}
-
-function stopAgentInRecording() {
-  playing.forEach(s => s.stop()); playing = []; nextAt = 0;
 }
 
 /* ---------- الفيديو (معاينة كاميرا العميل) ---------- */
@@ -326,11 +365,10 @@ $("keypad").onclick = () => open("keySheet");
 $("add").onclick = () => open("addSheet");
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => open(null));
 
-const sendNote = () => conv?.sendContextualUpdate("ملاحظة كتبها العميل: " + $("noteText").value.trim());
 $("noteSave").onclick = () => {
   const has = $("noteText").value.trim();
   $("note").classList.toggle("on", !!has);
-  if (has) sendNote();
+  if (has && state === "live") history.push({ role: "user", text: "ملاحظة كتبتها: " + has });
   open(null);
 };
 
@@ -340,7 +378,7 @@ const low = [697, 770, 852, 941], high = [1209, 1336, 1477];
 [..."123456789*0#"].forEach((k, i) => {
   const b = Object.assign(document.createElement("button"), { className: "btn", textContent: k });
   b.onclick = () => {
-    const menuKey = conv && !$("digits").value && (k === "#" || (!choice && SERVICES[k]));
+    const menuKey = state === "live" && !$("digits").value && (k === "#" || (!choice && SERVICES[k]));
     if (!menuKey) $("digits").value += k;
     tones ??= new AudioContext();
     [low[Math.floor(i / 3)], high[i % 3]].forEach(f => {
@@ -356,9 +394,9 @@ const low = [697, 770, 852, 941], high = [1209, 1336, 1477];
 $("digitsDel").onclick = () => $("digits").value = $("digits").value.slice(0, -1);
 $("digitsSend").onclick = () => {
   if (!$("digits").value) return;
-  if (!conv) return say("ابدأ المكالمة الأول");
+  if (state !== "live") return say("ابدأ المكالمة الأول");
   lines.push("العميل: رقم موبايلي " + $("digits").value);
-  conv.sendUserMessage("رقم موبايلي: " + $("digits").value);
+  tell("رقم موبايلي: " + $("digits").value, "رقم موبايلي: " + $("digits").value);
   $("digits").value = "";
   open(null);
 };
