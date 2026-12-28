@@ -99,10 +99,11 @@ const SERVICES = {
 };
 let choice = null;
 function pick(k) {
-  if (k === "#") { choice = null; tell("أعيدي قراءة قائمة الأرقام بالنص.", "ضغطت #"); return; }
+  if (k === "#") { choice = null; queue.push({ menu: k, shown: "ضغطت #" }); return next(); }
   choice = k;
   lines.push("✅ الخدمة المختارة: " + k + " - " + SERVICES[k].split(" (")[0]);
-  tell("العميل ضغط " + k + ". اتكلمي باختصار عن خدمة: " + SERVICES[k] + ". بعدها اسأليه عن فكرته واسمه ورقم موبايله.", "اخترت: " + SERVICES[k]);
+  queue.push({ menu: k, shown: "اخترت: " + SERVICES[k] });
+  next();
   open(null);
 }
 
@@ -128,7 +129,7 @@ const VOICE_URL = LEAD_URL.replace("fp-lead", "fp-voice");
 let state = "idle", muted = false, held = false, loud = true;
 let started = 0, clock, camStream, callId = 0;
 let ctx, gain, dest, micStream, proc, recorder, chunks = [], source = null;
-let history = [], busy = false, queue = [], frames = [], pre = [], voiced = 0, silent = 0;
+let problem = "", history = [], busy = false, queue = [], frames = [], pre = [], voiced = 0, silent = 0;
 
 const applyAudio = () => {
   if (gain) gain.gain.value = loud ? 1 : 0.3;
@@ -175,7 +176,7 @@ async function startCall() {
     const tick = () => {
       const s = Math.floor((Date.now() - started) / 1000);
       const t = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
-      say((held ? "المكالمة معلّقة · " : source ? "بتتكلم · " : busy ? "لحظة واحدة · " : "بتسمعك · ") + t);
+      say((held ? "المكالمة معلّقة · " : source ? "بتتكلم · " : busy ? "لحظة واحدة · " : problem ? problem + " · " : "بتسمعك · ") + t);
     };
     tick(); clock = setInterval(tick, 300);
     await answer(hello, id);
@@ -187,7 +188,7 @@ async function startCall() {
 }
 
 async function ask(body) {
-  busy = true;
+  busy = true; problem = "";
   const r = await fetch(VOICE_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + LEAD_KEY, apikey: LEAD_KEY },
@@ -230,12 +231,13 @@ async function next() {
   if (state !== "live" || busy || held || !queue.length) return;
   const id = callId, turn = queue.shift();
   try {
-    await answer(await ask({ history, text: turn.text, audio: turn.audio }), id, turn.shown);
+    await answer(await ask({ history, text: turn.text, audio: turn.audio, menu: turn.menu }), id, turn.shown);
   } catch (e) {
     console.error(e);
     if (id !== callId) return;
     busy = false;
-    say(e.message);
+    problem = e.message;
+    resetListening();
   }
   next();
 }
