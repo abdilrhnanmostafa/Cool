@@ -37,7 +37,7 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 <body>
 <div id="phone">
   <h1>From Programmer</h1>
-  <p class="sub">للحلول البرمجية · خدمة العملاء</p>
+  <p class="sub">للحلول البرمجية · خدمة العملاء · نسخة 5</p>
   <div id="status" aria-live="polite">اضغط الزر الأخضر للاتصال</div>
   <video id="video" autoplay playsinline muted hidden></video>
   <div id="after"></div>
@@ -99,6 +99,7 @@ const SERVICES = {
 };
 let choice = null;
 function pick(k) {
+  interrupt();
   if (k === "#") { choice = null; queue.push({ menu: k, shown: "ضغطت #" }); return next(); }
   choice = k;
   lines.push("✅ الخدمة المختارة: " + k + " - " + SERVICES[k].split(" (")[0]);
@@ -132,7 +133,7 @@ let ctx, gain, dest, micStream, proc, recorder, chunks = [], source = null;
 let problem = "", history = [], busy = false, queue = [], frames = [], pre = [], voiced = 0, silent = 0;
 
 const applyAudio = () => {
-  if (gain) gain.gain.value = loud ? 1 : 0.3;
+  if (gain) gain.gain.value = loud ? 3 : 1;
   micStream?.getAudioTracks().forEach(t => t.enabled = !(muted || held));
 };
 const resetListening = () => { frames = []; pre = []; voiced = silent = 0; };
@@ -153,9 +154,13 @@ async function startCall() {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     ctx.resume();
     gain = ctx.createGain();
-    gain.connect(ctx.destination);
+    const limiter = ctx.createDynamicsCompressor(); // يعلي الصوت من غير تشويش
+    limiter.threshold.value = -10; limiter.knee.value = 6; limiter.ratio.value = 16;
+    limiter.attack.value = 0.003; limiter.release.value = 0.2;
+    gain.connect(limiter);
+    limiter.connect(ctx.destination);
     dest = ctx.createMediaStreamDestination?.();
-    if (dest) gain.connect(dest);
+    if (dest) limiter.connect(dest);
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     if (id !== callId || state !== "connecting") return stream.getTracks().forEach(t => t.stop());
     micStream = stream;
@@ -167,6 +172,7 @@ async function startCall() {
     proc.connect(ctx.destination); // الخرج صامت، بس لازم عشان المعالج يشتغل
     applyAudio();
 
+    const turn = turnNo;
     const hello = await ask({ greet: true });
     if (id !== callId) return;
     state = "live";
@@ -176,10 +182,10 @@ async function startCall() {
     const tick = () => {
       const s = Math.floor((Date.now() - started) / 1000);
       const t = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
-      say((held ? "المكالمة معلّقة · " : source ? "بتتكلم · " : busy ? "لحظة واحدة · " : problem ? problem + " · " : "بتسمعك · ") + t);
+      say((held ? "المكالمة معلّقة · " : problem ? problem + " · " : "") + t);
     };
     tick(); clock = setInterval(tick, 300);
-    await answer(hello, id);
+    await answer(hello, id, undefined, turn);
     next();
   } catch (e) {
     console.error(e);
@@ -187,21 +193,43 @@ async function startCall() {
   }
 }
 
-async function ask(body) {
-  busy = true; problem = "";
+async function post(body, wait) {
   const r = await fetch(VOICE_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + LEAD_KEY, apikey: LEAD_KEY },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout?.(45000)
+    signal: AbortSignal.timeout?.(wait)
   });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || "خطأ " + r.status);
   return data;
 }
 
-async function answer(data, id, typed) {
-  if (id !== callId) return;
+/* الترحيب وردود الأرقام بتتحمل أول ما الصفحة تفتح عشان تشتغل فوراً */
+const cache = {};
+function fixed(key) {
+  return cache[key] ??= post(key === "greet" ? { greet: true } : { menu: key }, 150000)
+    .catch(e => { delete cache[key]; throw e; });
+}
+(async () => { for (const k of ["greet", "1", "2", "3", "4", "5", "#"]) await fixed(k).catch(console.error); })();
+
+function ask(body) {
+  busy = true; problem = "";
+  return body.greet ? fixed("greet") : body.menu ? fixed(body.menu) : post(body, 100000);
+}
+
+/* ضغطة رقم توقف أي كلام أو انتظار وترد على طول */
+let turnNo = 0;
+function interrupt() {
+  turnNo++; queue = [];
+  if (source) { source.onended?.(); source.onended = null; source.stop(); source = null; }
+  busy = false; problem = "";
+  resetListening();
+}
+
+async function answer(data, id, typed, turn) {
+  const stale = () => id !== callId || turn !== turnNo;
+  if (stale()) return;
   const heard = typed || data.heard;
   if (heard) history.push({ role: "user", text: heard });
   if (!typed && data.heard) lines.push("العميل: " + data.heard);
@@ -212,7 +240,7 @@ async function answer(data, id, typed) {
   if (data.audio) {
     const bytes = Uint8Array.from(atob(data.audio), c => c.charCodeAt(0));
     const buffer = await new Promise((ok, no) => ctx.decodeAudioData(bytes.buffer, ok, no));
-    if (id !== callId) return;
+    if (stale()) return;
     await new Promise(done => {
       source = ctx.createBufferSource();
       source.buffer = buffer;
@@ -221,7 +249,7 @@ async function answer(data, id, typed) {
       source.start();
     });
   }
-  if (id !== callId) return;
+  if (stale()) return;
   source = null; busy = false;
   resetListening();
 }
@@ -229,17 +257,17 @@ async function answer(data, id, typed) {
 /* دور العميل: نبعت الطلب اللي عليه الدور */
 async function next() {
   if (state !== "live" || busy || held || !queue.length) return;
-  const id = callId, turn = queue.shift();
+  const id = callId, job = queue.shift(), turn = turnNo;
   try {
-    await answer(await ask({ history, text: turn.text, audio: turn.audio, menu: turn.menu }), id, turn.shown);
+    await answer(await ask({ history, text: job.text, audio: job.audio, menu: job.menu }), id, job.shown, turn);
   } catch (e) {
     console.error(e);
-    if (id !== callId) return;
+    if (id !== callId || turn !== turnNo) return;
     busy = false;
     problem = e.message;
     resetListening();
   }
-  next();
+  if (turn === turnNo) next();
 }
 const tell = (text, shown) => { queue.push({ text, shown }); next(); };
 
@@ -256,7 +284,7 @@ function listen(e) {
   }
   frames.push(copy);
   if (level < 0.012) silent += ms; else { silent = 0; voiced += ms; }
-  if (silent < 1100 && frames.length * ms < 20000) return;
+  if (silent < 650 && frames.length * ms < 20000) return;
   if (voiced > 250) { queue.push({ audio: toWav(frames, ctx.sampleRate) }); resetListening(); next(); }
   else resetListening();
 }
