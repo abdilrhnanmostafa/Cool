@@ -197,7 +197,7 @@ async function startCall() {
 async function ask(body, signal) {
   const limit = new AbortController();
   const stop = () => limit.abort();
-  const timer = setTimeout(stop, 20000);
+  const timer = setTimeout(stop, 30000);
   signal?.addEventListener("abort", stop);
   try {
     const r = await fetch(VOICE_URL, {
