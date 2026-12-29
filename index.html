@@ -37,7 +37,7 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 <body>
 <div id="phone">
   <h1>From Programmer</h1>
-  <p class="sub">للحلول البرمجية · خدمة العملاء · نسخة 5</p>
+  <p class="sub">للحلول البرمجية · خدمة العملاء</p>
   <div id="status" aria-live="polite">اضغط الزر الأخضر للاتصال</div>
   <video id="video" autoplay playsinline muted hidden></video>
   <div id="after"></div>
@@ -99,12 +99,10 @@ const SERVICES = {
 };
 let choice = null;
 function pick(k) {
-  interrupt();
-  if (k === "#") { choice = null; queue.push({ menu: k, shown: "ضغطت #" }); return next(); }
+  if (k === "#") { choice = null; return chooseNow({ menu: k, shown: "ضغطت #" }); }
   choice = k;
   lines.push("✅ الخدمة المختارة: " + k + " - " + SERVICES[k].split(" (")[0]);
-  queue.push({ menu: k, shown: "اخترت: " + SERVICES[k] });
-  next();
+  chooseNow({ menu: k, shown: "اخترت: " + SERVICES[k] });
   open(null);
 }
 
@@ -130,6 +128,8 @@ const VOICE_URL = LEAD_URL.replace("fp-lead", "fp-voice");
 let state = "idle", muted = false, held = false, loud = true;
 let started = 0, clock, camStream, callId = 0;
 let ctx, gain, dest, micStream, proc, recorder, chunks = [], source = null;
+let turnNo = 0, ctrl = null;
+const menuCache = new Map(); // ردود القائمة الجاهزة
 let problem = "", history = [], busy = false, queue = [], frames = [], pre = [], voiced = 0, silent = 0;
 
 const applyAudio = () => {
@@ -172,8 +172,8 @@ async function startCall() {
     proc.connect(ctx.destination); // الخرج صامت، بس لازم عشان المعالج يشتغل
     applyAudio();
 
-    const turn = turnNo;
-    const hello = await ask({ greet: true });
+    busy = true; problem = "";
+    const hello = await request({ greet: true });
     if (id !== callId) return;
     state = "live";
     document.querySelectorAll(".live").forEach(b => b.disabled = false);
@@ -185,7 +185,8 @@ async function startCall() {
       say((held ? "المكالمة معلّقة · " : problem ? problem + " · " : "") + t);
     };
     tick(); clock = setInterval(tick, 300);
-    await answer(hello, id, undefined, turn);
+    preload();
+    await answer(hello, id);
     next();
   } catch (e) {
     console.error(e);
@@ -193,42 +194,73 @@ async function startCall() {
   }
 }
 
-async function post(body, wait) {
-  const r = await fetch(VOICE_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: "Bearer " + LEAD_KEY, apikey: LEAD_KEY },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout?.(wait)
-  });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || "خطأ " + r.status);
-  return data;
+async function ask(body, signal) {
+  const limit = new AbortController();
+  const stop = () => limit.abort();
+  const timer = setTimeout(stop, 30000);
+  signal?.addEventListener("abort", stop);
+  try {
+    const r = await fetch(VOICE_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + LEAD_KEY, apikey: LEAD_KEY },
+      body: JSON.stringify(body),
+      signal: limit.signal
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(data.error || "خطأ " + r.status), { status: r.status });
+    if (!data.audio) throw new Error("الرد وصل من غير صوت");
+    return data;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
 }
 
-/* الترحيب وردود الأرقام بتتحمل أول ما الصفحة تفتح عشان تشتغل فوراً */
-const cache = {};
-function fixed(key) {
-  return cache[key] ??= post(key === "greet" ? { greet: true } : { menu: key }, 150000)
-    .catch(e => { delete cache[key]; throw e; });
-}
-(async () => { for (const k of ["greet", "1", "2", "3", "4", "5", "#"]) await fixed(k).catch(console.error); })();
-
-function ask(body) {
-  busy = true; problem = "";
-  return body.greet ? fixed("greet") : body.menu ? fixed(body.menu) : post(body, 100000);
+/* محاولة تانية لو الطلب وقع */
+async function request(body, signal) {
+  try { return await ask(body, signal); }
+  catch (e) {
+    if (signal?.aborted || (e.status < 500 && e.status !== 429)) throw e;
+    await new Promise(ok => setTimeout(ok, 800));
+    if (signal?.aborted) throw e;
+    return ask(body, signal);
+  }
 }
 
-/* ضغطة رقم توقف أي كلام أو انتظار وترد على طول */
-let turnNo = 0;
+function menuReply(k) {
+  if (!menuCache.has(k)) {
+    const p = request({ history: [], menu: k });
+    p.catch(() => menuCache.delete(k));
+    menuCache.set(k, p);
+  }
+  return menuCache.get(k);
+}
+
+/* نجهّز ردود الاختيارات في الخلفية، واحد ورا التاني */
+async function preload() {
+  for (const k of Object.keys(SERVICES)) {
+    try { await menuReply(k); } catch (e) { console.error(e); break; }
+  }
+}
+
+/* نوقف أي كلام أو طلب شغال */
 function interrupt() {
-  turnNo++; queue = [];
-  if (source) { source.onended?.(); source.onended = null; source.stop(); source = null; }
-  busy = false; problem = "";
+  turnNo++;
+  ctrl?.abort();
+  source?.stop(); source = null;
+  busy = false;
   resetListening();
 }
 
-async function answer(data, id, typed, turn) {
-  const stale = () => id !== callId || turn !== turnNo;
+function chooseNow(turn) {
+  interrupt();
+  queue = [turn, ...queue.filter(t => t.text)];
+  if (!held) ctx.resume();
+  next();
+}
+
+async function answer(data, id, typed) {
+  const no = turnNo, stale = () => id !== callId || no !== turnNo;
   if (stale()) return;
   const heard = typed || data.heard;
   if (heard) history.push({ role: "user", text: heard });
@@ -257,17 +289,25 @@ async function answer(data, id, typed, turn) {
 /* دور العميل: نبعت الطلب اللي عليه الدور */
 async function next() {
   if (state !== "live" || busy || held || !queue.length) return;
-  const id = callId, job = queue.shift(), turn = turnNo;
+  const id = callId, no = ++turnNo, turn = queue.shift();
+  const stale = () => id !== callId || no !== turnNo;
+  busy = true; problem = "";
+  ctrl = new AbortController();
   try {
-    await answer(await ask({ history, text: job.text, audio: job.audio, menu: job.menu }), id, job.shown, turn);
+    const data = turn.menu
+      ? await menuReply(turn.menu)
+      : await request({ history, text: turn.text, audio: turn.audio }, ctrl.signal);
+    if (stale()) return;
+    await answer(data, id, turn.shown);
   } catch (e) {
     console.error(e);
-    if (id !== callId || turn !== turnNo) return;
+    if (stale()) return;
     busy = false;
-    problem = e.message;
+    problem = turn.menu ? "الرد اتأخر، دوس # وجرب تاني" : "الرد اتأخر، قولها تاني";
+    if (turn.menu) choice = null;
     resetListening();
   }
-  if (turn === turnNo) next();
+  if (!stale()) next();
 }
 const tell = (text, shown) => { queue.push({ text, shown }); next(); };
 
@@ -284,7 +324,7 @@ function listen(e) {
   }
   frames.push(copy);
   if (level < 0.012) silent += ms; else { silent = 0; voiced += ms; }
-  if (silent < 650 && frames.length * ms < 20000) return;
+  if (silent < 500 && frames.length * ms < 20000) return;
   if (voiced > 250) { queue.push({ audio: toWav(frames, ctx.sampleRate) }); resetListening(); next(); }
   else resetListening();
 }
@@ -310,6 +350,7 @@ function finish(message) {
   if (state === "idle") return;
   const wasLive = state === "live";
   state = "idle"; callId++;
+  ctrl?.abort();
   $("keySheet").hidden = true;
   clearInterval(clock);
   stopRecording();
