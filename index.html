@@ -132,7 +132,7 @@ let ctx, gain, dest, micStream, proc, recorder, chunks = [], source = null;
 let problem = "", history = [], busy = false, queue = [], frames = [], pre = [], voiced = 0, silent = 0;
 
 const applyAudio = () => {
-  if (gain) gain.gain.value = loud ? 3 : 1;
+  if (gain) gain.gain.value = loud ? 1 : 0.3;
   micStream?.getAudioTracks().forEach(t => t.enabled = !(muted || held));
 };
 const resetListening = () => { frames = []; pre = []; voiced = silent = 0; };
@@ -153,13 +153,9 @@ async function startCall() {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     ctx.resume();
     gain = ctx.createGain();
-    const limiter = ctx.createDynamicsCompressor(); // يعلي الصوت من غير تشويش
-    limiter.threshold.value = -10; limiter.knee.value = 6; limiter.ratio.value = 16;
-    limiter.attack.value = 0.003; limiter.release.value = 0.2;
-    gain.connect(limiter);
-    limiter.connect(ctx.destination);
+    gain.connect(ctx.destination);
     dest = ctx.createMediaStreamDestination?.();
-    if (dest) limiter.connect(dest);
+    if (dest) gain.connect(dest);
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     if (id !== callId || state !== "connecting") return stream.getTracks().forEach(t => t.stop());
     micStream = stream;
@@ -180,7 +176,7 @@ async function startCall() {
     const tick = () => {
       const s = Math.floor((Date.now() - started) / 1000);
       const t = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
-      say((held ? "المكالمة معلّقة · " : problem ? problem + " · " : "") + t);
+      say((held ? "المكالمة معلّقة · " : source ? "بتتكلم · " : busy ? "لحظة واحدة · " : problem ? problem + " · " : "بتسمعك · ") + t);
     };
     tick(); clock = setInterval(tick, 300);
     await answer(hello, id);
@@ -260,7 +256,7 @@ function listen(e) {
   }
   frames.push(copy);
   if (level < 0.012) silent += ms; else { silent = 0; voiced += ms; }
-  if (silent < 650 && frames.length * ms < 20000) return;
+  if (silent < 1100 && frames.length * ms < 20000) return;
   if (voiced > 250) { queue.push({ audio: toWav(frames, ctx.sampleRate) }); resetListening(); next(); }
   else resetListening();
 }
