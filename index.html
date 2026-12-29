@@ -99,11 +99,10 @@ const SERVICES = {
 };
 let choice = null;
 function pick(k) {
-  if (k === "#") { choice = null; queue.push({ menu: k, shown: "ضغطت #" }); return next(); }
+  if (k === "#") { choice = null; return chooseNow({ menu: k, shown: "ضغطت #" }); }
   choice = k;
   lines.push("✅ الخدمة المختارة: " + k + " - " + SERVICES[k].split(" (")[0]);
-  queue.push({ menu: k, shown: "اخترت: " + SERVICES[k] });
-  next();
+  chooseNow({ menu: k, shown: "اخترت: " + SERVICES[k] });
   open(null);
 }
 
@@ -129,6 +128,8 @@ const VOICE_URL = LEAD_URL.replace("fp-lead", "fp-voice");
 let state = "idle", muted = false, held = false, loud = true;
 let started = 0, clock, camStream, callId = 0;
 let ctx, gain, dest, micStream, proc, recorder, chunks = [], source = null;
+let turnNo = 0, ctrl = null;
+const menuCache = new Map(); // ردود القائمة الجاهزة
 let problem = "", history = [], busy = false, queue = [], frames = [], pre = [], voiced = 0, silent = 0;
 
 const applyAudio = () => {
@@ -171,7 +172,8 @@ async function startCall() {
     proc.connect(ctx.destination); // الخرج صامت، بس لازم عشان المعالج يشتغل
     applyAudio();
 
-    const hello = await ask({ greet: true });
+    busy = true; problem = "";
+    const hello = await request({ greet: true });
     if (id !== callId) return;
     state = "live";
     document.querySelectorAll(".live").forEach(b => b.disabled = false);
@@ -183,6 +185,7 @@ async function startCall() {
       say((held ? "المكالمة معلّقة · " : problem ? problem + " · " : "") + t);
     };
     tick(); clock = setInterval(tick, 300);
+    preload();
     await answer(hello, id);
     next();
   } catch (e) {
@@ -191,21 +194,74 @@ async function startCall() {
   }
 }
 
-async function ask(body) {
-  busy = true; problem = "";
-  const r = await fetch(VOICE_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: "Bearer " + LEAD_KEY, apikey: LEAD_KEY },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout?.(45000)
-  });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || "خطأ " + r.status);
-  return data;
+async function ask(body, signal) {
+  const limit = new AbortController();
+  const stop = () => limit.abort();
+  const timer = setTimeout(stop, 20000);
+  signal?.addEventListener("abort", stop);
+  try {
+    const r = await fetch(VOICE_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + LEAD_KEY, apikey: LEAD_KEY },
+      body: JSON.stringify(body),
+      signal: limit.signal
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(data.error || "خطأ " + r.status), { status: r.status });
+    if (!data.audio) throw new Error("الرد وصل من غير صوت");
+    return data;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
+/* محاولة تانية لو الطلب وقع */
+async function request(body, signal) {
+  try { return await ask(body, signal); }
+  catch (e) {
+    if (signal?.aborted || (e.status < 500 && e.status !== 429)) throw e;
+    await new Promise(ok => setTimeout(ok, 800));
+    if (signal?.aborted) throw e;
+    return ask(body, signal);
+  }
+}
+
+function menuReply(k) {
+  if (!menuCache.has(k)) {
+    const p = request({ history: [], menu: k });
+    p.catch(() => menuCache.delete(k));
+    menuCache.set(k, p);
+  }
+  return menuCache.get(k);
+}
+
+/* نجهّز ردود الاختيارات في الخلفية، واحد ورا التاني */
+async function preload() {
+  for (const k of Object.keys(SERVICES)) {
+    try { await menuReply(k); } catch (e) { console.error(e); break; }
+  }
+}
+
+/* نوقف أي كلام أو طلب شغال */
+function interrupt() {
+  turnNo++;
+  ctrl?.abort();
+  source?.stop(); source = null;
+  busy = false;
+  resetListening();
+}
+
+function chooseNow(turn) {
+  interrupt();
+  queue = [turn, ...queue.filter(t => t.text)];
+  if (!held) ctx.resume();
+  next();
 }
 
 async function answer(data, id, typed) {
-  if (id !== callId) return;
+  const no = turnNo, stale = () => id !== callId || no !== turnNo;
+  if (stale()) return;
   const heard = typed || data.heard;
   if (heard) history.push({ role: "user", text: heard });
   if (!typed && data.heard) lines.push("العميل: " + data.heard);
@@ -216,7 +272,7 @@ async function answer(data, id, typed) {
   if (data.audio) {
     const bytes = Uint8Array.from(atob(data.audio), c => c.charCodeAt(0));
     const buffer = await new Promise((ok, no) => ctx.decodeAudioData(bytes.buffer, ok, no));
-    if (id !== callId) return;
+    if (stale()) return;
     await new Promise(done => {
       source = ctx.createBufferSource();
       source.buffer = buffer;
@@ -225,7 +281,7 @@ async function answer(data, id, typed) {
       source.start();
     });
   }
-  if (id !== callId) return;
+  if (stale()) return;
   source = null; busy = false;
   resetListening();
 }
@@ -233,17 +289,25 @@ async function answer(data, id, typed) {
 /* دور العميل: نبعت الطلب اللي عليه الدور */
 async function next() {
   if (state !== "live" || busy || held || !queue.length) return;
-  const id = callId, turn = queue.shift();
+  const id = callId, no = ++turnNo, turn = queue.shift();
+  const stale = () => id !== callId || no !== turnNo;
+  busy = true; problem = "";
+  ctrl = new AbortController();
   try {
-    await answer(await ask({ history, text: turn.text, audio: turn.audio, menu: turn.menu }), id, turn.shown);
+    const data = turn.menu
+      ? await menuReply(turn.menu)
+      : await request({ history, text: turn.text, audio: turn.audio }, ctrl.signal);
+    if (stale()) return;
+    await answer(data, id, turn.shown);
   } catch (e) {
     console.error(e);
-    if (id !== callId) return;
+    if (stale()) return;
     busy = false;
-    problem = e.message;
+    problem = turn.menu ? "الرد اتأخر، دوس # وجرب تاني" : "الرد اتأخر، قولها تاني";
+    if (turn.menu) choice = null;
     resetListening();
   }
-  next();
+  if (!stale()) next();
 }
 const tell = (text, shown) => { queue.push({ text, shown }); next(); };
 
@@ -286,6 +350,7 @@ function finish(message) {
   if (state === "idle") return;
   const wasLive = state === "live";
   state = "idle"; callId++;
+  ctrl?.abort();
   $("keySheet").hidden = true;
   clearInterval(clock);
   stopRecording();
