@@ -274,6 +274,8 @@ function chooseNow(turn) {
   next();
 }
 
+const GOODBYE = /مع\s+(ألف\s+|الف\s+)?السلام[ةه]|good\s?bye|\bbye\b/i;
+
 async function answer(data, id, typed) {
   const no = turnNo, stale = () => id !== callId || no !== turnNo;
   if (stale()) return;
@@ -300,6 +302,8 @@ async function answer(data, id, typed) {
   if (stale()) return;
   source = null; busy = false;
   resetListening();
+  // المساعدة ودّعت العميل: نقفل المكالمة لوحدها بعد ما الصوت يخلص
+  if (data.reply && GOODBYE.test(data.reply)) finish();
 }
 
 /* دور العميل: نبعت الطلب اللي عليه الدور */
