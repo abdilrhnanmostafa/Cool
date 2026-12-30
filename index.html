@@ -293,7 +293,6 @@ async function answer(data, id, typed) {
     await new Promise(done => {
       source = ctx.createBufferSource();
       source.buffer = buffer;
-      source.playbackRate.value = 1.03; // أسرع سنة عشان الصوت يبقى أنشط
       source.connect(gain);
       source.onended = done;
       source.start();
