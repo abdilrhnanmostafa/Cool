@@ -485,6 +485,8 @@ $("digitsDel").onclick = () => $("digits").value = $("digits").value.slice(0, -1
 $("digitsSend").onclick = () => {
   if (!$("digits").value) return;
   if (state !== "live") return say("ابدأ المكالمة الأول");
+  if (!/^01[0125]\d{8}$/.test($("digits").value))
+    return say("الرقم غلط: لازم 11 رقم ويبدأ بـ 010 أو 011 أو 012 أو 015");
   lines.push("العميل: رقم موبايلي " + $("digits").value);
   tell("رقم موبايلي: " + $("digits").value, "رقم موبايلي: " + $("digits").value);
   $("digits").value = "";
