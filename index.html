@@ -97,12 +97,27 @@ const SERVICES = {
   4: "التحدث إلى المهندسين التنفيذيين (متاحين يومياً من 9 مساءً لـ 1 صباحاً بتوقيت القاهرة، فخدي البيانات عشان يتواصلوا مع العميل)",
   5: "الاستفسارات"
 };
-let choice = null;
+let choice = null, lang = null; // اللغة: لسه ما اتختارتش
+const NAMES_EN = { 1: "Maintenance & support", 2: "Android & iOS apps", 3: "Websites & stores", 4: "Executive engineers", 5: "Questions" };
+const menuList = (items, again) => Object.entries(items).map(([k, v]) => "<li>" + k + " · " + v + "</li>").join("") + (again ? "<li># · " + again + "</li>" : "");
+function showMenu() {
+  $("menu").innerHTML = !lang ? menuList({ 1: "اللغة العربية", 2: "English" })
+    : lang === "en" ? menuList(NAMES_EN, "Repeat the menu")
+    : menuList({ 1: "الصيانة والدعم الفني", 2: "تطبيقات أندرويد و iOS", 3: "المواقع الإلكترونية والمتاجر", 4: "المهندسين التنفيذيين", 5: "الاستفسارات" }, "إعادة القائمة");
+}
 function pick(k) {
+  if (!lang) {
+    if (k === "#") return chooseNow({ greet: true, shown: "ضغطت #" });
+    lang = k === "2" ? "en" : "ar";
+    showMenu();
+    lines.push("🌐 اللغة: " + (lang === "en" ? "English" : "العربية"));
+    chooseNow({ menu: "main", shown: lang === "en" ? "I chose English" : "اخترت اللغة العربية" });
+    return preload();
+  }
   if (k === "#") { choice = null; return chooseNow({ menu: k, shown: "ضغطت #" }); }
   choice = k;
   lines.push("✅ الخدمة المختارة: " + k + " - " + SERVICES[k].split(" (")[0]);
-  chooseNow({ menu: k, shown: "اخترت: " + SERVICES[k] });
+  chooseNow({ menu: k, shown: lang === "en" ? "I chose: " + NAMES_EN[k] : "اخترت: " + SERVICES[k] });
   open(null);
 }
 
@@ -145,7 +160,7 @@ async function startCall() {
   const id = ++callId;
   state = "connecting";
   $("after").innerHTML = "";
-  lines = []; history = []; queue = []; busy = false; choice = null; $("digits").value = "";
+  lines = []; history = []; queue = []; busy = false; choice = null; lang = null; showMenu(); $("digits").value = "";
   resetListening();
   $("call").className = "round end";
   $("call").setAttribute("aria-label", "إنهاء المكالمة");
@@ -173,7 +188,7 @@ async function startCall() {
     applyAudio();
 
     busy = true; problem = "";
-    const hello = await request({ greet: true });
+    const hello = await request({ greet: true, v: 2 });
     if (id !== callId) return;
     state = "live";
     document.querySelectorAll(".live").forEach(b => b.disabled = false);
@@ -185,7 +200,6 @@ async function startCall() {
       say((held ? "المكالمة معلّقة · " : problem ? problem + " · " : "") + t);
     };
     tick(); clock = setInterval(tick, 300);
-    preload();
     await answer(hello, id);
     next();
   } catch (e) {
@@ -228,12 +242,13 @@ async function request(body, signal) {
 }
 
 function menuReply(k) {
-  if (!menuCache.has(k)) {
-    const p = request({ history: [], menu: k });
-    p.catch(() => menuCache.delete(k));
-    menuCache.set(k, p);
+  const l = lang || "ar", key = l + k;
+  if (!menuCache.has(key)) {
+    const p = request({ history: [], menu: k, lang: l });
+    p.catch(() => menuCache.delete(key));
+    menuCache.set(key, p);
   }
-  return menuCache.get(k);
+  return menuCache.get(key);
 }
 
 /* نجهّز ردود الاختيارات في الخلفية، واحد ورا التاني */
@@ -276,6 +291,7 @@ async function answer(data, id, typed) {
     await new Promise(done => {
       source = ctx.createBufferSource();
       source.buffer = buffer;
+      source.playbackRate.value = 1.07; // أسرع سنة عشان الصوت يبقى أنشط
       source.connect(gain);
       source.onended = done;
       source.start();
@@ -296,7 +312,7 @@ async function next() {
   try {
     const data = turn.menu
       ? await menuReply(turn.menu)
-      : await request({ history, text: turn.text, audio: turn.audio }, ctrl.signal);
+      : await request(turn.greet ? { greet: true, v: 2 } : { history, text: turn.text, audio: turn.audio, lang: lang || "ar" }, ctrl.signal);
     if (stale()) return;
     await answer(data, id, turn.shown);
   } catch (e) {
@@ -449,7 +465,7 @@ const low = [697, 770, 852, 941], high = [1209, 1336, 1477];
 [..."123456789*0#"].forEach((k, i) => {
   const b = Object.assign(document.createElement("button"), { className: "btn", textContent: k });
   b.onclick = () => {
-    const menuKey = state === "live" && !$("digits").value && (k === "#" || (!choice && SERVICES[k]));
+    const menuKey = state === "live" && !$("digits").value && (k === "#" || (!lang && (k === "1" || k === "2")) || (lang && !choice && SERVICES[k]));
     if (!menuKey) $("digits").value += k;
     tones ??= new AudioContext();
     [low[Math.floor(i / 3)], high[i % 3]].forEach(f => {
